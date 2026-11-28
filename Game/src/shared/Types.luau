@@ -63,7 +63,8 @@ export type AbilityDef = {
 	CrescentHeight: number?, -- studs, from the ground up
 	BleedPerTick: number?, -- a clean hit bleeds this much every second... (CombatService.ApplyBleed)
 	BleedSeconds: number?, -- ...for this long; a new hit refreshes it, never stacks
-	AimTrackSeconds: number?, -- the caster's client turns them with the camera this long during the wind-up (Sever)
+	External: string?, -- cast by the friend's combat system (e.g. "WorldSlash"), not AbilityService: the hotbar key is passed to it
+	AimTrackSeconds: number?, -- the caster's client turns them with the camera this long during the wind-up
 	AimAtRelease: boolean?, -- the direction is where the caster faces at the release, not at the key press
 	RootDuringWindup: boolean?, -- no walking or jumping through the wind-up and recovery (turning allowed)
 	-- Domain (Altar of Ruin): after the cast an altar rises DomainBehindStuds behind the caster; when it's up,

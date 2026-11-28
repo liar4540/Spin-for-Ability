@@ -185,6 +185,54 @@ local function noteDamage(target: Model, attacker: Player?)
 	end
 end
 
+-- KO credit for damage dealt outside this pipeline (the friend's M1s and Sever, through CombatBridge).
+function CombatService.NoteDamage(target: Model, attacker: Player?)
+	noteDamage(target, attacker)
+end
+
+-- ===== The friend's combat system =====
+-- M1, block, dash and ragdoll are the friend's (ReplicatedStorage.Modules + ServerScriptService.CombatServer,
+-- kept in the place): his flags are character attributes (Blocking + BlockStartTime, IFrames, Stunned...).
+-- Ability hits respect his block and i-frames, and anything here that stuns, ragdolls or guard-breaks someone
+-- also locks his moves for that long (his StateHandler.Stun).
+local friendStateHandler: any = nil
+local function friendState(): any
+	if friendStateHandler == nil then
+		local modules = ReplicatedStorage:FindFirstChild("Modules")
+		local module = modules and modules:FindFirstChild("StateHandler")
+		local ok, result = pcall(function()
+			return if module then require(module :: ModuleScript) else nil
+		end)
+		friendStateHandler = if ok and result then result else false
+	end
+	return if friendStateHandler then friendStateHandler else nil
+end
+
+-- Blocking in either system, and since when (server time).
+local function blockInfo(target: Model, f: any): (boolean, number)
+	if f and f.state == "Blocking" then
+		return true, f.blockStartedAt
+	end
+	if target:GetAttribute("Blocking") == true then
+		local started = target:GetAttribute("BlockStartTime")
+		return true, if type(started) == "number" then started else 0
+	end
+	return false, 0
+end
+
+local function hasIFrames(target: Model): boolean
+	return StateService.HasIFrames(target) or target:GetAttribute("IFrames") == true
+end
+
+-- Stunned / ragdolled / guard broken by an ability: no M1, block or dash in the friend's system either.
+local function lockFriend(target: Model, seconds: number)
+	local handler = friendState()
+	if handler then
+		handler.Ensure(target)
+		handler.Stun(target, seconds, true)
+	end
+end
+
 -- ===== Perfect block buff (Critical / Black Flash) =====
 -- A perfect block buffs the blocker's next M1: x CritMultiplier (Critical), or x BlackFlashMultiplier when
 -- they were already buffed and the chain allows it. The chain counts consecutive Black Flashes; it resets
@@ -244,6 +292,7 @@ local function blocked(attacker: Player?, target: Model, root: BasePart, humanoi
 	if f.guard <= 0 then
 		-- Guard break: staggered, can't block for a while, guard refills for next time.
 		StateService.Set(target, "GuardBroken", cfg.GuardBreakStunSeconds)
+		lockFriend(target, cfg.GuardBreakStunSeconds) -- drops the friend's block too
 		f.blockDisabledUntil = now() + cfg.BlockDisabledAfterBreak
 		StateService.SetGuard(target, cfg.GuardPoints)
 		setReaction(target, "Stun")
@@ -279,8 +328,8 @@ function CombatService.ApplyHit(attacker: Player?, target: Model, hit: Hit): (bo
 			return false, "SafeZone"
 		end
 	end
-	-- 2. Damage invulnerability: spawn shield, dash / ragdoll-cancel i-frames.
-	if StateService.HasIFrames(target) then
+	-- 2. Damage invulnerability: spawn shield, dash / ragdoll-cancel i-frames (either system).
+	if hasIFrames(target) then
 		return false, "Immune"
 	end
 	-- 3. Abilities: once per attacker → target combo (every hit of the same cast is fine).
@@ -291,15 +340,16 @@ function CombatService.ApplyHit(attacker: Player?, target: Model, hit: Hit): (bo
 	end
 	-- 4. Block (front cone only, after its startup), unless the hit breaks guard.
 	local f = StateService.Get(target)
-	if f and f.state == "Blocking" and not hit.guardBreak then
-		local held = f.blockStartedAt > 0 and now() - f.blockStartedAt >= Combat.Block.Startup
+	local isBlocking, blockStartedAt = blockInfo(target, f)
+	if isBlocking and not hit.guardBreak then
+		local held = blockStartedAt > 0 and now() - blockStartedAt >= Combat.Block.Startup
 		local origin = hit.origin or (if attackerRoot then attackerRoot.Position else root.Position)
 		-- Perfect block: an M1 from the front landing right after the block began is stopped entirely
 		-- (no damage, no guard cost) and buffs the blocker's next M1.
 		if
 			not ability
-			and f.blockStartedAt > 0
-			and now() - f.blockStartedAt <= Combat.Block.PerfectWindow
+			and blockStartedAt > 0
+			and now() - blockStartedAt <= Combat.Block.PerfectWindow
 			and fromFront(root, origin)
 		then
 			grantBuff(target)
@@ -335,12 +385,14 @@ function CombatService.ApplyHit(attacker: Player?, target: Model, hit: Hit): (bo
 		local seconds = math.min(hit.ragdoll, math.max(0.3, StateService.ControlLeft(target)))
 		StateService.MarkRagdoll(target, hit.ragdollCancellable ~= false)
 		StateService.Set(target, "Ragdolled", seconds)
+		lockFriend(target, seconds)
 		reaction = "Down"
 	elseif canControl and hit.stun and hit.stun > 0 and (state ~= "Ragdolled" or ability) then
 		-- An ability's stun picks a ragdolled body up (M1×4 → ability → M1×4 extensions); bounded by
 		-- once-per-combo, cooldowns and the control cap. M1s never do (they skip ragdolled targets).
 		local seconds = math.min(hit.stun, math.max(0.2, StateService.ControlLeft(target)))
 		StateService.Set(target, "Stunned", seconds)
+		lockFriend(target, seconds)
 		reaction = if hit.hang or (hit.launch and hit.launch.Y > 0) then "Air" else "Stun"
 	elseif state == "Ragdolled" then
 		reaction = "Down"
@@ -378,7 +430,7 @@ end
 -- Abilities may call it before their own effects (e.g. a pull); ApplyHit checks the same things again.
 function CombatService.CanAbilityHit(target: Model, abilityId: string, attacker: Player?, castId: number?): boolean
 	local root = rootOf(target)
-	if not root or not StateService.Get(target) or StateService.HasIFrames(target) then
+	if not root or not StateService.Get(target) or hasIFrames(target) then
 		return false
 	end
 	if not isDummy(target) and inSafeZone(root.Position) then
@@ -409,12 +461,13 @@ function CombatService.TickHit(attacker: Player, target: Model, amount: number, 
 			return "SafeZone"
 		end
 	end
-	if StateService.HasIFrames(target) then
+	if hasIFrames(target) then
 		return "Immune"
 	end
 	local f = StateService.Get(target)
-	if f and f.state == "Blocking" then
-		local held = f.blockStartedAt > 0 and now() - f.blockStartedAt >= Combat.Block.Startup
+	local isBlocking, blockStartedAt = blockInfo(target, f)
+	if f and isBlocking then
+		local held = blockStartedAt > 0 and now() - blockStartedAt >= Combat.Block.Startup
 		if held and fromFront(root, origin) then
 			return blocked(attacker, target, root, humanoid, { damage = amount, guardDamage = guardDamage, abilityId = abilityId } :: any)
 		end
@@ -442,18 +495,20 @@ function CombatService.DomainTick(attacker: Player?, target: Model, amount: numb
 	if not isDummy(target) and inSafeZone(root.Position) then
 		return "SafeZone"
 	end
-	if StateService.HasIFrames(target) then
+	if hasIFrames(target) then
 		return "Immune"
 	end
 	local f = StateService.Get(target)
 	local cfg = Combat.Block
-	if f and f.state == "Blocking" and f.blockStartedAt > 0 and now() - f.blockStartedAt >= cfg.Startup then
+	local isBlocking, blockStartedAt = blockInfo(target, f)
+	if f and isBlocking and blockStartedAt > 0 and now() - blockStartedAt >= cfg.Startup then
 		f.lastBlockedAt = now()
 		StateService.SetGuard(target, f.guard - guardDrain)
 		humanoid:TakeDamage(blockedAmount)
 		noteDamage(target, attacker)
 		if f.guard <= 0 then
 			StateService.Set(target, "GuardBroken", cfg.GuardBreakStunSeconds)
+			lockFriend(target, cfg.GuardBreakStunSeconds) -- drops the friend's block too
 			f.blockDisabledUntil = now() + cfg.BlockDisabledAfterBreak
 			StateService.SetGuard(target, cfg.GuardPoints)
 			setReaction(target, "Stun")
@@ -472,7 +527,7 @@ end
 -- shields / i-frames still stop it and the attacker still gets the KO credit.
 function CombatService.StatusDamage(attacker: Player?, target: Model, amount: number): boolean
 	local humanoid = target:FindFirstChildOfClass("Humanoid")
-	if not humanoid or humanoid.Health <= 0 or not StateService.Get(target) or StateService.HasIFrames(target) then
+	if not humanoid or humanoid.Health <= 0 or not StateService.Get(target) or hasIFrames(target) then
 		return false
 	end
 	humanoid:TakeDamage(amount)
@@ -545,10 +600,18 @@ function CombatService.BeginCast(player: Player, def: AbilityDef): number?
 	if not def.AirUsable and CombatService.IsAirborne(character) then
 		return nil
 	end
+	-- the friend's combat flags: no ability while stunned / ragdolled / launched, blocking or mid-swing
+	for _, flag in { "Stunned", "Ragdolled", "Launched", "Blocking", "Attacking" } do
+		if character:GetAttribute(flag) == true then
+			return nil
+		end
+	end
 	local windup = def.WindupSeconds or 0
 	local recovery = def.RecoverySeconds or Combat.AbilityDefaults.Recovery
 	local castId = StateService.BeginAction(character, `Ability:{def.Id}`, windup)
 	StateService.Set(character, "Casting", windup + recovery)
+	-- ...and no M1, block or dash from the friend's system while casting (his StateHandler.CanAct reads this)
+	character:SetAttribute("AbilityCastUntil", now() + windup + recovery)
 	return castId
 end
 
@@ -867,9 +930,17 @@ local function setBlock(player: Player?, character: Model?, down: boolean)
 		StateService.CancelAction(character)
 		StateService.Set(character, "Blocking")
 		f.blockStartedAt = now()
+		if not player then
+			-- an NPC dummy: block the friend's M1s too (his server reads these attributes)
+			character:SetAttribute("Blocking", true)
+			character:SetAttribute("BlockStartTime", f.blockStartedAt)
+		end
 		reply(player, "Block", true)
 	elseif f.state == "Blocking" then
 		StateService.Set(character, "Idle")
+		if not player then
+			character:SetAttribute("Blocking", false)
+		end
 	end
 end
 
@@ -1144,6 +1215,16 @@ function CombatService.Start()
 	-- Rate limits come first (RemoteGuard), before any hitbox work. 5/s covers a swing every 0.3 s
 	-- plus a buffered click; anything faster is dropped before validation.
 	local FINISHER_INPUTS = { None = true, Air = true, S = true }
+	-- Players' M1, block, dash and ragdoll cancel are the friend's combat system now (Combat.UseFriendCombat):
+	-- these remotes stay unconnected so nobody can drive both systems. NPC dummies still use this pipeline
+	-- (NpcM1 / NpcBlock).
+	if Combat.UseFriendCombat then
+		Players.PlayerRemoving:Connect(function(player)
+			chains[player] = nil
+			dashReadyAt[player] = nil
+		end)
+		return
+	end
 	RemoteGuard.Event("M1Attack", { PerSecond = 5, Burst = 5 }, function(aim, finisherInput, seq)
 		return isUnitVector(aim) and RemoteGuard.IsOneOf(finisherInput, FINISHER_INPUTS) and RemoteGuard.IsInteger(seq, 0, 2 ^ 30)
 	end, onM1)

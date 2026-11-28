@@ -33,10 +33,24 @@ local SPECIAL: { Special } = {
 
 local TrainingDummyService = {}
 
+-- An enabled SpawnLocation with ground where the dummies stand (a leftover spawn over nothing would drop them
+-- out of the world), or the first one, or the origin.
 local function spawnOrigin(): CFrame
-	local spawn = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
-	if spawn then
-		return (spawn :: SpawnLocation).CFrame + Vector3.new(0, 3, 0)
+	local first: SpawnLocation? = nil
+	for _, d in workspace:GetDescendants() do
+		if d:IsA("SpawnLocation") and d.Enabled then
+			first = first or d
+			local ahead = (d.CFrame * CFrame.new(0, 0, -DISTANCE_FROM_SPAWN)).Position
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = { d }
+			if workspace:Raycast(ahead + Vector3.new(0, 20, 0), Vector3.new(0, -60, 0), params) then
+				return d.CFrame + Vector3.new(0, 3, 0)
+			end
+		end
+	end
+	if first then
+		return first.CFrame + Vector3.new(0, 3, 0)
 	end
 	return CFrame.new(0, 5, 0)
 end
@@ -141,8 +155,16 @@ local function runBlocker(model: Model)
 		if target and targetRoot and (state == "Idle" or state == "Blocking") then
 			faceTowards(root, flat(targetRoot.Position - root.Position))
 		end
-		if state == "Idle" then
+		-- the friend's system (players' M1s) keeps its own block flag: a guard break there stuns the dummy, which
+		-- drops our block too; while blocking, keep his flag up (his first hit on a dummy resets its flags)
+		if model:GetAttribute("Stunned") == true or model:GetAttribute("Ragdolled") == true then
+			if state == "Blocking" then
+				CombatService.NpcBlock(model, false)
+			end
+		elseif state == "Idle" then
 			CombatService.NpcBlock(model, true)
+		elseif state == "Blocking" and model:GetAttribute("Blocking") ~= true then
+			model:SetAttribute("Blocking", true)
 		end
 	end
 end

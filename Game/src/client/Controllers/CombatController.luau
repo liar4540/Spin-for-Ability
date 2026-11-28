@@ -672,24 +672,28 @@ function CombatController.Start()
 	dashRemote = Remotes.Event("Dash")
 	ragdollCancelRemote = Remotes.Event("RagdollCancel")
 
-	UserInputService.InputBegan:Connect(function(input, gameProcessed)
-		if gameProcessed then
-			return
-		end
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			onM1()
-		elseif input.KeyCode == Enum.KeyCode.F then
-			setBlock(true)
-		elseif input.KeyCode == Enum.KeyCode.Q then
-			onDash()
-		end
-	end)
-	UserInputService.InputEnded:Connect(function(input)
-		if input.KeyCode == Enum.KeyCode.F then
-			setBlock(false)
-		end
-	end)
-	buildMobileButtons()
+	-- M1 / block / dash are the friend's combat system now (Combat.UseFriendCombat: his CombatClient reads the
+	-- mouse, F and Q). This controller still shows hit flashes and shake and applies ability knockback.
+	if not Combat.UseFriendCombat then
+		UserInputService.InputBegan:Connect(function(input, gameProcessed)
+			if gameProcessed then
+				return
+			end
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				onM1()
+			elseif input.KeyCode == Enum.KeyCode.F then
+				setBlock(true)
+			elseif input.KeyCode == Enum.KeyCode.Q then
+				onDash()
+			end
+		end)
+		UserInputService.InputEnded:Connect(function(input)
+			if input.KeyCode == Enum.KeyCode.F then
+				setBlock(false)
+			end
+		end)
+		buildMobileButtons()
+	end
 
 	player.CharacterAdded:Connect(watchOwnCharacter)
 	if player.Character then

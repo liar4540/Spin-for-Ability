@@ -115,6 +115,22 @@ local function now(): number
 end
 StateService.Now = now
 
+-- The friend's combat system (M1, block, dash, ragdoll: ReplicatedStorage.Modules) keeps its own flags as
+-- character attributes. Its StateHandler.Refresh applies our slow and root too, so whichever side writes
+-- WalkSpeed last, the result is the same.
+local friendConfig: any = nil
+local function friendMovement(): any
+	if friendConfig == nil then
+		local modules = ReplicatedStorage:FindFirstChild("Modules")
+		local config = modules and modules:FindFirstChild("Config")
+		local ok, result = pcall(function()
+			return if config then require(config :: ModuleScript) else nil
+		end)
+		friendConfig = if ok and result then result else false
+	end
+	return if friendConfig then friendConfig.Movement else nil
+end
+
 local function applyMovement(f: Fighter)
 	local speed = Combat.NormalWalkSpeed
 	if f.state == "Stunned" then
@@ -124,6 +140,18 @@ local function applyMovement(f: Fighter)
 	elseif f.state == "Ragdolled" or f.state == "GuardBroken" then
 		speed = 0
 	end
+	-- the friend's flags: locked (stunned / ragdolled / launched), blocking, attacking
+	local model = f.model
+	local locked = model:GetAttribute("Stunned") == true or model:GetAttribute("Ragdolled") == true or model:GetAttribute("Launched") == true
+	local friendBusy = locked or model:GetAttribute("Blocking") == true or model:GetAttribute("Attacking") == true
+	local movement = friendMovement()
+	if locked then
+		speed = 0
+	elseif movement and model:GetAttribute("Blocking") == true then
+		speed = math.min(speed, movement.BlockWalkSpeed)
+	elseif movement and model:GetAttribute("Attacking") == true then
+		speed = math.min(speed, movement.AttackWalkSpeed)
+	end
 	if f.slowEndsAt > 0 then
 		speed *= f.slowMultiplier
 	end
@@ -132,7 +160,7 @@ local function applyMovement(f: Fighter)
 		speed = 0
 	end
 	f.humanoid.WalkSpeed = speed
-	local noJump = NO_JUMP[f.state] == true or rooted
+	local noJump = NO_JUMP[f.state] == true or rooted or friendBusy
 	local jump = if f.slowEndsAt > 0 then f.slowJumpMultiplier else 1
 	f.humanoid.JumpPower = if noJump then 0 else f.defaultJumpPower * jump
 	f.humanoid.JumpHeight = if noJump then 0 else f.defaultJumpHeight * jump
@@ -159,6 +187,7 @@ function StateService.SetRooted(model: Model, untilTime: number)
 		return
 	end
 	f.rootedUntil = if untilTime > now() then untilTime else 0
+	model:SetAttribute("RootedUntil", if f.rootedUntil > 0 then f.rootedUntil else nil) -- the friend's StateHandler reads it
 	applyMovement(f)
 end
 

@@ -213,33 +213,22 @@ local Abilities: { AbilityDef } = {
 		Description = "Charge a star in your hands and unleash a massive beam of stellar energy.",
 	},
 	{
-		-- From the friend's combat repo ("World Cutting Slash"), renamed and rebalanced with the user
-		-- (2026-11-28): 25 damage, goes through block, 120 studs, 40 x 30 grid, 25 s cooldown. Hand signs
-		-- for 1.1 s while the caster turns with the camera, the aim locks for 0.25 s, then the # grid of
-		-- blades flies out from the direction faced at the release. client/Abilities/SeverVFX reads it.
+		-- The friend's "World Cutting Slash" (2026-11-29, the user's call): his version, cast by HIS combat system
+		-- (ServerScriptService.WorldSlash + StarterCharacterScripts.CombatClient, numbers in
+		-- ReplicatedStorage.Modules.Config.WorldSlash). This entry only puts it in the spin pool, the inventory
+		-- and the hotbar: the slot's key is passed to his client (hold = full grid, tap = quick slash), and his
+		-- server checks that the caster has it equipped (CombatBridge). Tap: 15 damage, 15 s cooldown.
+		-- Full charge: 30 damage, 25 s cooldown. 240 studs. Both go through block.
 		Id = "Sever",
 		Name = "Sever",
 		Rarity = "Ascended",
 		Type = "Melee",
-		Damage = 25 / 1.35 ^ 5, -- each enemy takes exactly 25 after Ascended's Power (x1.35 per tier above Common)
-		Cooldown = 25,
-		Range = 120, -- studs the grid travels (less if a wall is in the way: it stops there)
-		Crescent = true, -- swept forward like Blood Moon Slash's crescent, hitting each enemy once
-		CrescentWidth = 40,
-		CrescentHeight = 30,
-		ProjectileSpeed = 300, -- crosses 120 studs in 0.4 s
-		WindupSeconds = 1.35, -- 1.1 s of hand signs (turning with the camera) + 0.25 s locked aim
-		RecoverySeconds = 0.6,
-		AimTrackSeconds = 1.1, -- the client turns the caster with the camera this long; then the aim is locked
-		AimAtRelease = true, -- the grid flies where the caster faces at the release, not at the key press
-		RootDuringWindup = true, -- can't walk during the hand signs (turning is allowed)
-		GuardBreak = true, -- goes through block
-		OnHit = "Stun",
-		Stun = 1.0,
-		Knockback = 50,
-		MinRequestSeconds = 0.25,
-		AirUsable = false,
-		Description = "Weave hand signs, then tear a giant grid of blades across the battlefield. Cuts through any block.",
+		Damage = 30, -- the full grid (shown on cards; his Config.WorldSlash deals it, no rarity Power)
+		Cooldown = 25, -- the full grid's; a tap's is 15 (his Config.WorldSlash.TapCooldown)
+		Range = 240,
+		External = "WorldSlash", -- cast by the friend's combat system, not AbilityService
+		GuardBreak = true,
+		Description = "Hold to weave hand signs and tear a giant grid of blades across the battlefield, or tap for a quick slash. Cuts through any block.",
 	},
 	{
 		-- From the friend's combat repo ("Malevolent Shrine"), renamed and rebalanced with the user

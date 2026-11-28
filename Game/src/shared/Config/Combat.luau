@@ -235,6 +235,11 @@ local Combat = {
 	MaxRewindSeconds = 0.25, -- lag compensation cap (no rewind system yet: hitboxes use a lag margin)
 
 	DebugStateLabels = true, -- shows each fighter's state over their head (Studio only)
+
+	-- Players' M1, block, dash and ragdoll come from the friend's combat system (kept in the place:
+	-- ReplicatedStorage.Modules, ServerScriptService.CombatServer, StarterCharacterScripts.CombatClient), decided
+	-- with the user on 2026-11-29. Ours stays for abilities and the training dummies; its player inputs are off.
+	UseFriendCombat = true,
 }
 
 -- Side dash distance multiplier for a health fraction (1 = full health): SideMinScale at 0, linear up to 1.

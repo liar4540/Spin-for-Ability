@@ -68,7 +68,6 @@ local EFFECTS: { [string]: Effect } = {
 	BloodMoonSlash = require(AbilityEffects:WaitForChild("BloodMoonSlashVFX")) :: any,
 	StarCannon = require(AbilityEffects:WaitForChild("StarCannonVFX")) :: any,
 	FrostBloom = require(AbilityEffects:WaitForChild("FrostBloomVFX")) :: any,
-	Sever = require(AbilityEffects:WaitForChild("SeverVFX")) :: any,
 	AltarOfRuin = require(AbilityEffects:WaitForChild("AltarOfRuinVFX")) :: any,
 }
 
@@ -169,6 +168,8 @@ local function buildSlot(parent: Instance, slot: number): SlotView
 
 	button.Activated:Connect(function()
 		AbilityController.Use(slot)
+		-- a click / tap on the button is a tap for hold-to-charge abilities (Sever's quick slash)
+		AbilityController.Release(slot)
 	end)
 
 	return {
@@ -234,11 +235,22 @@ local function redraw()
 	end
 end
 
+-- Abilities cast by the friend's combat system (def.External): its server writes the cooldown as an attribute
+-- on the character (server time), e.g. WorldSlashReadyTime for Sever (15 s after a tap, 25 s after a full grid).
+local EXTERNAL_READY: { [string]: string } = { WorldSlash = "WorldSlashReadyTime" }
+
+local function externalLeft(def: AbilityDef): number
+	local character = Players.LocalPlayer.Character
+	local attribute = EXTERNAL_READY[def.External or ""]
+	local ready = character and attribute and character:GetAttribute(attribute)
+	return if type(ready) == "number" then ready - workspace:GetServerTimeNow() else 0
+end
+
 local function updateCooldowns()
 	local now = os.clock()
 	for slot, view in slots do
 		local def = abilityInSlot(slot)
-		local left = if def then (readyAt[def.Id] or 0) - now else 0
+		local left = if def and def.External then externalLeft(def) elseif def then (readyAt[def.Id] or 0) - now else 0
 		if def and left > 0 then
 			view.Cooldown.Size = UDim2.fromScale(1, left / def.Cooldown)
 			view.Seconds.Text = if left >= 1 then tostring(math.ceil(left)) else string.format("%.1f", left)
@@ -261,9 +273,54 @@ local function nope(slot: number)
 	end)
 end
 
+-- The friend's combat flags (character attributes): no ability while stunned, ragdolled, launched,
+-- blocking or mid-swing. His server and ours check the same.
+local FRIEND_BLOCKED = { "Stunned", "Ragdolled", "Launched", "Blocking", "Attacking" }
+local function friendBusy(character: Model): boolean
+	for _, flag in FRIEND_BLOCKED do
+		if character:GetAttribute(flag) == true then
+			return true
+		end
+	end
+	return false
+end
+
+-- Hold-to-charge abilities cast by the friend's combat system (Sever): the key going down is "Begin", coming
+-- up is "End" (his CombatClient's SeverInput BindableEvent, on the character). His server checks the rest.
+local heldExternal: number? = nil
+local function externalInput(phase: string)
+	local character = Players.LocalPlayer.Character
+	local event = character and character:FindFirstChild("SeverInput")
+	if event and event:IsA("BindableEvent") then
+		event:Fire(phase)
+	end
+end
+
+function AbilityController.Release(slot: number)
+	if heldExternal == slot then
+		heldExternal = nil
+		externalInput("End")
+	end
+end
+
 function AbilityController.Use(slot: number)
 	local def = abilityInSlot(slot)
 	if not def then
+		return
+	end
+	if def.External then
+		local character = Players.LocalPlayer.Character
+		if not character or externalLeft(def) > 0 or friendBusy(character) or heldExternal then
+			nope(slot)
+			return
+		end
+		heldExternal = slot
+		externalInput("Begin")
+		local view = slots[slot]
+		view.Scale.Scale = 0.92
+		task.delay(0.1, function()
+			view.Scale.Scale = 1
+		end)
 		return
 	end
 	local now = os.clock()
@@ -281,7 +338,7 @@ function AbilityController.Use(slot: number)
 	-- Same state rules as the server (StateService), so a stunned / ragdolled / blocking player
 	-- doesn't play an ability the server will refuse. The server still decides.
 	local state = character:GetAttribute("CombatState")
-	if type(state) == "string" and BLOCKED_STATES[state] then
+	if (type(state) == "string" and BLOCKED_STATES[state]) or friendBusy(character) then
 		nope(slot)
 		return
 	end
@@ -377,6 +434,12 @@ function AbilityController.Start()
 		local slot = KEYS[input.KeyCode]
 		if slot then
 			AbilityController.Use(slot)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		local slot = KEYS[input.KeyCode]
+		if slot then
+			AbilityController.Release(slot)
 		end
 	end)
 

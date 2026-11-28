@@ -696,8 +696,8 @@ local function onUseAbility(player: Player, slot: number, aim: Vector3, pick: Mo
 	end
 	local owned = data.Inventory[uniqueId]
 	local def = owned and defsById[owned.AbilityId]
-	if not def then
-		return
+	if not def or def.External then
+		return -- (External: cast by the friend's combat system, e.g. Sever through his CombatServer)
 	end
 
 	local character = player.Character
