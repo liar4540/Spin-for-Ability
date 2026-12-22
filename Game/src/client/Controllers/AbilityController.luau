@@ -29,6 +29,8 @@ local AbilityEffects = Client:WaitForChild("Abilities")
 type AbilityDef = Types.AbilityDef
 type Effect = {
 	Play: (character: Model, aim: Vector3, isLocal: boolean) -> (),
+	-- The server refused this client's own cast: undo what Play started, besides the animation.
+	Cancel: ((character: Model) -> ())?,
 	-- Projectiles: the server says where the attacker's projectile hit (AbilityHit); server-clock ones
 	-- (Thunder Lance) also get the target, the server time of the hit and the seed.
 	Hit: ((character: Model, position: Vector3, normal: Vector3, target: Model?, serverTime: number?, seed: number?) -> ())?,
@@ -55,6 +57,8 @@ local KEYS: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.Four] = 4,
 }
 
+local Airborne = require(Shared:WaitForChild("Airborne"))
+local Pose = require(AbilityEffects:WaitForChild("Pose"))
 local GaleStepVFX = require(AbilityEffects:WaitForChild("GaleStepVFX"))
 
 -- Abilities whose animation + VFX are built. The rest still work on the server, with no visuals yet.
@@ -69,6 +73,7 @@ local EFFECTS: { [string]: Effect } = {
 	StarCannon = require(AbilityEffects:WaitForChild("StarCannonVFX")) :: any,
 	FrostBloom = require(AbilityEffects:WaitForChild("FrostBloomVFX")) :: any,
 	AltarOfRuin = require(AbilityEffects:WaitForChild("AltarOfRuinVFX")) :: any,
+	StormSovereign = require(AbilityEffects:WaitForChild("StormSovereignVFX")) :: any,
 }
 
 -- After using any ability, others can't start until this ends (so animations don't overlap).
@@ -343,6 +348,11 @@ function AbilityController.Use(slot: number)
 		return
 	end
 
+	if not def.AirUsable and Airborne.Check(character) then
+		nope(slot) -- ground-only: not cast, no cooldown
+		return
+	end
+
 	local effect = EFFECTS[def.Id]
 	if effect and effect.CanUse and not effect.CanUse(character) then
 		nope(slot) -- e.g. Shadow Swap with no enemy in range: not cast, no cooldown
@@ -443,7 +453,8 @@ function AbilityController.Start()
 		end
 	end)
 
-	-- The server refused a cast (state or cooldown): put the local cooldown back to the server's.
+	-- The server refused a cast (state or cooldown): put the local cooldown back to the server's and stop
+	-- the animation this client already started.
 	Remotes.Event("CombatResult").OnClientEvent:Connect(function(kind: string, slot: any, accepted: any, readyIn: any)
 		if kind ~= "Ability" or accepted ~= false or type(slot) ~= "number" then
 			return
@@ -451,7 +462,15 @@ function AbilityController.Start()
 		local def = abilityInSlot(slot)
 		if def then
 			readyAt[def.Id] = os.clock() + (if type(readyIn) == "number" then readyIn else 0)
-			busyUntil = 0
+			busyUntil = os.clock() + (def.MinRequestSeconds or 0) -- the server ignores a faster retry
+			local character = Players.LocalPlayer.Character
+			if character then
+				Pose.Stop(character, def.Id)
+				local effect = EFFECTS[def.Id]
+				if effect and effect.Cancel then
+					effect.Cancel(character)
+				end
+			end
 		end
 	end)
 

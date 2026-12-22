@@ -34,7 +34,7 @@ type AbilityDef = Types.AbilityDef
 
 -- Studio only: every player starts with these in storage, so abilities can be tested
 -- without spinning for them. Never runs in the live game.
-local STUDIO_STARTER_ABILITIES = { "EmberFist", "PebbleToss", "GaleStep", "FrostJab", "ThunderLance", "FrostBloom", "ShadowSwap", "BloodMoonSlash", "StarCannon", "Sever", "AltarOfRuin" }
+local STUDIO_STARTER_ABILITIES = { "EmberFist", "PebbleToss", "GaleStep", "FrostJab", "ThunderLance", "FrostBloom", "ShadowSwap", "BloodMoonSlash", "StarCannon", "Sever", "AltarOfRuin", "StormSovereign" }
 
 -- Small allowance so a press sent the moment the cooldown ends isn't rejected because of ping.
 local LATENCY_ALLOWANCE = 0.2
@@ -554,6 +554,187 @@ local function useDomain(player: Player, character: Model, root: BasePart, def: 
 	abilityZone:FireAllClients(character, def.Id, "End")
 end
 
+-- Storm (Storm Sovereign). Every time is seconds after the key press (t0), see Config/Abilities.
+--   * Cutscene (WindupSeconds): the caster is rooted, immune and lifted StormFloatStuds; then they drift.
+--     The zone is centred on the ground under them and follows them until Judgment.
+--   * Volleys: one bolt aimed at the ground under each enemy in the zone, plus StormRandomBolts. Every bolt
+--     is announced when its warning circle appears (AbilityStrike, server time = when it lands) and hits
+--     whoever is within StormBoltRadius then. One enemy takes at most one bolt per volley.
+--   * Judgment: the caster slams down (StormSlamSeconds) and it strikes as they land: everyone in the zone,
+--     through block, thrown outward. They kneel, rooted, for StormKneelSeconds.
+-- After the cutscene only the caster's death (or leaving) stops the storm: damage and stuns don't.
+local STORM_GROUND_DROP = 60
+local STORM_UP, STORM_DOWN = 45, 12 -- studs above / below the ground at the centre that count as inside
+type StormBolt = { At: number, Position: Vector3, Struck: { [Model]: boolean } }
+local function useStorm(player: Player, character: Model, root: BasePart, def: AbilityDef, castId: number)
+	local world = Projectile.Filters(character).World
+	local t0 = workspace:GetServerTimeNow()
+	local cutscene = def.WindupSeconds or 2.2
+	local total = def.StormSeconds or 9.5
+	local radius = def.Range
+	local below = workspace:Raycast(root.Position, Vector3.new(0, -STORM_GROUND_DROP, 0), world)
+	local center = if below then below.Position else root.Position - Vector3.new(0, 3, 0)
+	local body = character:FindFirstChildOfClass("Humanoid")
+	local standing = (if body then body.HipHeight else 2) + root.Size.Y / 2 -- the root's height above the ground when landed
+	local look = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+	look = if look.Magnitude > 0.01 then look.Unit else Vector3.new(0, 0, -1)
+
+	StateService.SetRooted(character, t0 + cutscene)
+	CombatService.GiveIFrames(character, cutscene)
+	abilityZone:FireAllClients(character, def.Id, "Start", CFrame.lookAt(center, center + look), radius, t0 + cutscene, t0 + total)
+
+	-- The hover: only the height is held, so the caster's own client still walks (drifts) them sideways.
+	local lift = def.StormFloatStuds or 11
+	local ceiling = workspace:Raycast(root.Position, Vector3.new(0, lift + 4, 0), world)
+	if ceiling then
+		lift = math.max(0, ceiling.Distance - 4)
+	end
+	local attachment = Instance.new("Attachment")
+	attachment.Name = "StormHover"
+	attachment.Parent = root
+	local hover = Instance.new("AlignPosition")
+	hover.Name = "StormHover"
+	hover.Mode = Enum.PositionAlignmentMode.OneAttachment
+	hover.Attachment0 = attachment
+	hover.ForceLimitMode = Enum.ForceLimitMode.PerAxis
+	hover.ForceRelativeTo = Enum.ActuatorRelativeTo.World
+	hover.MaxAxesForce = Vector3.new(0, 1e6, 0)
+	hover.MaxVelocity = 16
+	hover.Responsiveness = 14
+	hover.Position = root.Position
+	hover.Enabled = false
+	hover.Parent = root
+
+	local warn = def.StormWarnSeconds or 0.6
+	local stagger = def.StormStaggerSeconds or 0
+	local boltRadius = def.StormBoltRadius or 7
+	local volleys = def.StormVolleys or {}
+	local judgmentAt = def.JudgmentAt or 7
+	local judgmentHit = judgmentAt + (def.JudgmentWarnSeconds or 1.2)
+	local nextVolley = 1
+	local bolts: { StormBolt } = {}
+	local slamAt = judgmentHit - (def.StormSlamSeconds or 0.47)
+	local lifted, drifting, judged, slamming, landed = false, false, false, false, false
+
+	local function groundAt(from: Vector3): Vector3
+		local hit = workspace:Raycast(from, Vector3.new(0, -STORM_GROUND_DROP, 0), world)
+		return if hit then hit.Position else Vector3.new(from.X, center.Y, from.Z)
+	end
+	local function callVolley(t: number)
+		local struck: { [Model]: boolean } = {}
+		local at = t0 + t + warn
+		local function add(target: Model?, position: Vector3)
+			table.insert(bolts, { At = at, Position = position, Struck = struck })
+			abilityStrike:FireAllClients(character, def.Id, target, position, at, seeds:NextInteger(1, 2 ^ 30))
+			at += stagger
+		end
+		for _, humanoid in HitboxService.InCircle(character, center, radius, def.StormMaxTargets or 8, STORM_UP, STORM_DOWN) do
+			local model = humanoid.Parent
+			local targetRoot = model and model:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if model and model:IsA("Model") and targetRoot then
+				add(model, groundAt(targetRoot.Position))
+			end
+		end
+		for _ = 1, def.StormRandomBolts or 0 do
+			local angle = seeds:NextNumber(0, math.pi * 2)
+			local distance = (radius - boltRadius / 2) * math.sqrt(seeds:NextNumber())
+			add(nil, groundAt(center + Vector3.new(math.cos(angle) * distance, 12, math.sin(angle) * distance)))
+		end
+	end
+	local function land(bolt: StormBolt)
+		for _, humanoid in HitboxService.InCircle(character, bolt.Position, boltRadius, 16, 30, 6) do
+			local model = humanoid.Parent
+			local targetRoot = model and model:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if model and model:IsA("Model") and targetRoot and not bolt.Struck[model] then
+				bolt.Struck[model] = true
+				CombatService.AbilityHit(player, model, def, castId, {
+					origin = targetRoot.Position, -- from straight above: a block facing any way stops it
+					stun = def.StormBoltStun or 0.45,
+					worldLaunch = Vector3.new(0, 38, 0),
+					hang = 0.2,
+				})
+			end
+		end
+	end
+	local function judgment()
+		for _, humanoid in HitboxService.InCircle(character, center, radius, 64, STORM_UP, STORM_DOWN) do
+			local model = humanoid.Parent
+			local targetRoot = model and model:FindFirstChild("HumanoidRootPart") :: BasePart?
+			if model and model:IsA("Model") and targetRoot then
+				local offset = targetRoot.Position - center
+				local out = Vector3.new(offset.X, 0, offset.Z)
+				out = if out.Magnitude > 0.1 then out.Unit else look
+				CombatService.AbilityHit(player, model, def, castId, {
+					damage = def.JudgmentDamage or 15,
+					guardBreak = true,
+					origin = center,
+					ragdoll = def.RagdollSeconds or 1.4,
+					worldLaunch = out * 40 + Vector3.new(0, 38, 0),
+				})
+			end
+		end
+	end
+
+	while true do
+		RunService.Heartbeat:Wait()
+		local t = workspace:GetServerTimeNow() - t0
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if t >= total or player.Parent == nil or player.Character ~= character or not humanoid or humanoid.Health <= 0 or not root.Parent then
+			break
+		end
+		if not judged then -- the storm goes where the caster goes
+			center = groundAt(root.Position)
+		end
+		if t >= 0.6 and not slamming then
+			local height = center.Y + standing + lift
+			if not lifted or math.abs(hover.Position.Y - height) > 0.05 then
+				hover.Position = Vector3.new(root.Position.X, height, root.Position.Z)
+			end
+			if not lifted then
+				lifted = true
+				hover.Enabled = true
+			end
+		end
+		if not drifting and t >= cutscene then
+			drifting = true
+			StateService.ApplySlow(character, def.StormDriftMultiplier or 0.4, total - t, 0, "Float")
+		end
+		-- a stun that ran out leaves the caster Idle: they are still busy with the storm
+		if drifting and StateService.GetState(character) == "Idle" then
+			StateService.Set(character, "Casting", total - t)
+		end
+		local volleyAt = volleys[nextVolley]
+		if volleyAt and t >= volleyAt then
+			nextVolley += 1
+			callVolley(t)
+		end
+		for i = #bolts, 1, -1 do
+			if t0 + t >= bolts[i].At then
+				land(table.remove(bolts, i) :: StormBolt)
+			end
+		end
+		if not judged and t >= judgmentHit then
+			judged = true
+			judgment()
+		end
+		if not slamming and t >= slamAt then -- down in part of the time: the rest is for lag
+			slamming = true
+			StateService.SetRooted(character, t0 + judgmentHit + (def.StormKneelSeconds or 0.9))
+			local floor = center + Vector3.new(0, standing, 0)
+			hover.Responsiveness = 80
+			hover.MaxVelocity = math.max(20, (root.Position.Y - floor.Y) / ((judgmentHit - slamAt) * 0.58))
+			hover.Position = floor
+		end
+		if not landed and t >= judgmentHit + 0.2 then
+			landed = true
+			hover.Enabled = false
+		end
+	end
+	hover:Destroy()
+	attachment:Destroy()
+	abilityZone:FireAllClients(character, def.Id, "End")
+end
+
 -- Channelled beam (Star Cannon). The caster is rooted from the key press (can't walk, jump or turn;
 -- the direction is the aim at the press). After the charge (WindupSeconds) the beam fires from the
 -- hands for BeamSeconds: every BeamTickSeconds a BeamWidth-square box along it (Range studs, less at
@@ -707,22 +888,7 @@ local function onUseAbility(player: Player, slot: number, aim: Vector3, pick: Mo
 		return
 	end
 
-	-- Per-ability request limit (on top of RemoteGuard's shared one): every request counts, even rejected ones.
 	local now = os.clock()
-	if def.MinRequestSeconds then
-		local requests = lastRequest[player]
-		if not requests then
-			requests = {}
-			lastRequest[player] = requests
-		end
-		local last = requests[def.Id]
-		requests[def.Id] = now
-		if last and now - last < def.MinRequestSeconds then
-			return
-		end
-	end
-
-	-- Cooldown on the server clock.
 	local perPlayer = readyAt[player]
 	if not perPlayer then
 		perPlayer = {}
@@ -735,6 +901,21 @@ local function onUseAbility(player: Player, slot: number, aim: Vector3, pick: Mo
 			-- Its client may have dashed anyway (a cheat, or a clock that drifted); only normal walking
 			-- is let through.
 			CombatService.WatchMovement(player, root, humanoid.WalkSpeed * (def.DashWindowSeconds or 1) + 2, def.DashWindowSeconds or 1)
+		end
+	end
+
+	-- Per-ability request limit (on top of RemoteGuard's shared one): every request counts, even rejected ones.
+	if def.MinRequestSeconds then
+		local requests = lastRequest[player]
+		if not requests then
+			requests = {}
+			lastRequest[player] = requests
+		end
+		local last = requests[def.Id]
+		requests[def.Id] = now
+		if last and now - last < def.MinRequestSeconds then
+			reject("TooSoon") -- never silent: the client has already started its animation
+			return
 		end
 	end
 
@@ -777,6 +958,8 @@ local function onUseAbility(player: Player, slot: number, aim: Vector3, pick: Mo
 		useCrescent(player, character, root, def, aim, castId)
 	elseif def.Domain then
 		useDomain(player, character, root, def, castId)
+	elseif def.Storm then
+		useStorm(player, character, root, def, castId)
 	elseif def.Beam then
 		useBeam(player, character, root, def, aim, castId)
 	elseif def.Type == "Melee" then

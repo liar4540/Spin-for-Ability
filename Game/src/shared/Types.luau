@@ -83,6 +83,24 @@ export type AbilityDef = {
 	BehindStuds: number?, -- how far behind the target it lands
 	-- Area of effect around the caster. Range = radius (studs); WindupSeconds = when it hits.
 	AoeMaxTargets: number?, -- most fighters one cast hits (default 8)
+	-- Storm (Storm Sovereign): a cutscene, volleys of lightning, then one zone-wide strike. Times are seconds
+	-- from the key press; Range = the zone's radius; Damage = one bolt; WindupSeconds = the cutscene.
+	Storm: boolean?,
+	StormSeconds: number?, -- the whole ability
+	StormFloatStuds: number?, -- how high the caster hovers
+	StormSlamSeconds: number?, -- the caster starts dropping this long before Judgment strikes
+	StormKneelSeconds: number?, -- rooted on one knee this long after it
+	StormDriftMultiplier: number?, -- the caster's walk speed while hovering
+	StormVolleys: { number }?, -- when each volley's warning circles appear
+	StormWarnSeconds: number?, -- warning circle -> bolt
+	StormStaggerSeconds: number?, -- between two bolts of a volley
+	StormBoltRadius: number?,
+	StormRandomBolts: number?, -- extra bolts per volley on random ground
+	StormMaxTargets: number?, -- most fighters one volley aims at
+	StormBoltStun: number?, -- how long a hit bolt juggles its target
+	JudgmentAt: number?, -- when the last strike's warning starts
+	JudgmentWarnSeconds: number?,
+	JudgmentDamage: number?, -- final damage, everyone in the zone
 	MinRequestSeconds: number?, -- the server ignores another UseAbility for this ability within this time
 	DurationSeconds: number?, -- how long the move lasts (animation + recovery)
 	-- Projectile flight. WindupSeconds = when it leaves the hand; Range = how far it flies.

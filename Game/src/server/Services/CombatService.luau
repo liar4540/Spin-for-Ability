@@ -27,6 +27,7 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local Knockback = require(Shared:WaitForChild("Knockback"))
 local Types = require(Shared:WaitForChild("Types"))
 local Combat = require(Shared:WaitForChild("Config"):WaitForChild("Combat"))
+local Airborne = require(Shared:WaitForChild("Airborne"))
 local Rarities = require(Shared:WaitForChild("Config"):WaitForChild("Rarities"))
 
 local Services = script.Parent
@@ -40,6 +41,8 @@ type AbilityDef = Types.AbilityDef
 
 -- Training dummies (tag "TrainingDummy", made in Studio) heal back to full this long after a hit.
 local DUMMY_HEAL_SECONDS = 2
+-- A ground-only ability is allowed this long before the server sees the caster land (their own client has landed).
+local LANDING_LAG_SECONDS = 0.25
 
 export type Hit = {
 	damage: number,
@@ -134,22 +137,8 @@ end
 
 -- ===== Airborne (server's own check, the client's claim is only a hint) =====
 
--- Is the fighter really in the air? Height of the root above the ground under it (fighters ignored,
--- so a dummy underneath doesn't count as ground) vs. its normal standing height.
 function CombatService.IsAirborne(character: Model): boolean
-	local root = rootOf(character)
-	if not root then
-		return false
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
-	params.CollisionGroup = "Fighters"
-	local result = workspace:Raycast(root.Position, Vector3.new(0, -50, 0), params)
-	local height = if result then root.Position.Y - result.Position.Y else math.huge
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	local standing = (if humanoid then humanoid.HipHeight else 2) + root.Size.Y / 2
-	return height >= standing + Combat.Downslam.MinHeight
+	return Airborne.Check(character)
 end
 
 -- ===== The one hit pipeline =====
@@ -222,6 +211,16 @@ end
 
 local function hasIFrames(target: Model): boolean
 	return StateService.HasIFrames(target) or target:GetAttribute("IFrames") == true
+end
+
+-- Damage immunity in both systems (ours and the friend's M1s / Sever), e.g. a cutscene.
+function CombatService.GiveIFrames(model: Model, seconds: number)
+	StateService.GiveIFrames(model, seconds)
+	local handler = friendState()
+	if handler then
+		handler.Ensure(model)
+		handler.SetTimed(model, "IFrames", seconds)
+	end
 end
 
 -- Stunned / ragdolled / guard broken by an ability: no M1, block or dash in the friend's system either.
@@ -597,7 +596,8 @@ function CombatService.BeginCast(player: Player, def: AbilityDef): number?
 	if not character or not rootOf(character) or not StateService.Can(character, "Ability") then
 		return nil
 	end
-	if not def.AirUsable and CombatService.IsAirborne(character) then
+	-- (the server sees a landing a little after the player does: about to land counts as landed)
+	if not def.AirUsable and Airborne.Check(character, LANDING_LAG_SECONDS) then
 		return nil
 	end
 	-- the friend's combat flags: no ability while stunned / ragdolled / launched, blocking or mid-swing

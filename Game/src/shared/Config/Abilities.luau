@@ -231,6 +231,43 @@ local Abilities: { AbilityDef } = {
 		Description = "Hold to weave hand signs and tear a giant grid of blades across the battlefield, or tap for a quick slash. Cuts through any block.",
 	},
 	{
+		-- From the Storm Sovereign v2 storyboard (2026-12-22), approved by the user: 4 volleys of 5 damage and
+		-- a 15-damage finisher (35 at most per enemy), 45-stud radius, 40 s cooldown.
+		-- Timeline: cutscene 0-2.2 s (caster immune; only their own camera is taken), volleys 2.5-6.6 s,
+		-- Judgment warning 7.0 s, strike 8.2 s, landed 9.5 s. client/Abilities/StormSovereignVFX draws it.
+		Id = "StormSovereign",
+		Name = "Storm Sovereign",
+		Rarity = "Ascended",
+		Type = "AoE",
+		Damage = 5 / 1.35 ^ 5, -- each bolt deals exactly 5 after Ascended's Power (x1.35 per tier above Common)
+		Cooldown = 40,
+		Range = 45, -- radius of the storm; it follows the caster until Judgment strikes
+		Storm = true,
+		WindupSeconds = 2.2, -- the cutscene: caster rooted and immune
+		RecoverySeconds = 7.3, -- busy (no M1, block, dash or other ability) until the storm is over
+		StormSeconds = 9.5,
+		StormFloatStuds = 11,
+		StormDriftMultiplier = 0.4,
+		StormSlamSeconds = 0.47, -- dropped to the ground just as Judgment (8.2 s) strikes them
+		StormKneelSeconds = 0.9,
+		StormVolleys = { 2.5, 3.6, 4.7, 5.8 },
+		StormWarnSeconds = 0.6,
+		StormStaggerSeconds = 0.05,
+		StormBoltRadius = 7,
+		StormRandomBolts = 3,
+		StormMaxTargets = 8,
+		StormBoltStun = 0.45, -- over before the next volley's circles are half full, so it can be dodged
+		GuardDamage = 1, -- per blocked bolt (guard 6: blocking all four holds)
+		JudgmentAt = 7.0,
+		JudgmentWarnSeconds = 1.2,
+		JudgmentDamage = 15, -- final damage; goes through block
+		RagdollSeconds = 1.4, -- Judgment throws everyone outward
+		MinRequestSeconds = 0.25,
+		AirUsable = false,
+		AnimationId = nil, -- StormSovereignKeyframes; upload it before release (nil only animates in Studio)
+		Description = "Take the storm's crown. Lightning hunts every enemy around you, then the sky itself passes judgment.",
+	},
+	{
 		-- From the friend's combat repo ("Malevolent Shrine"), renamed and rebalanced with the user
 		-- (2026-11-28): an altar rises behind the caster and a storm of slashes fills a 120-stud radius for
 		-- 15 s: 0.3 damage every 0.1 s (45 total); someone blocking takes 0.2 and loses guard instead;

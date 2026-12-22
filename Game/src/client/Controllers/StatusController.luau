@@ -74,6 +74,9 @@ local function gui(w: Watched): BillboardGui?
 end
 
 local function addIcon(w: Watched, spec: typeof(STATUSES[1]), endsAt: number)
+	if spec.Name == "Slow" and w.Model:GetAttribute("SlowKind") == "Float" then
+		return -- Storm Sovereign's own caster drifting: not something done to them
+	end
 	local g = gui(w)
 	if not g then
 		return

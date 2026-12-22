@@ -168,4 +168,14 @@ function Pose.Track(character: Model, name: string, keyframes: { Keyframe }, ani
 	return track
 end
 
+-- Fade this move out if it's playing (the server refused the cast).
+function Pose.Stop(character: Model, name: string)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+	local track = animator and tracks[animator] and tracks[animator][name]
+	if track and track.IsPlaying then
+		track:Stop(0.15)
+	end
+end
+
 return Pose

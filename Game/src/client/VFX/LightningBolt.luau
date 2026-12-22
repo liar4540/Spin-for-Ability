@@ -21,7 +21,7 @@ local RunService = game:GetService("RunService")
 
 local TEXTURE = "rbxassetid://77325461611512" -- glow_line.png (Game/assets/vfx/textures)
 local CULL_STUDS = 200
-local MAX_POOL = 160 -- Beams kept for reuse (the sky strike draws up to 90 at once, plus the spear's)
+local MAX_POOL = 320 -- Beams kept for reuse (Thunder Lance's strike draws up to 90 at once, a Storm Sovereign volley ~300)
 
 export type Params = {
 	From: Vector3,
@@ -39,6 +39,7 @@ export type Params = {
 	Layers: { Layer }?, -- stacked Beams per segment (outer first); replaces Thickness / Color / Transparency
 	Branches: Branches?, -- several shaped branches (instead of Branch)
 	Hold: number?, -- game seconds at full before the fade starts (default 0)
+	Texture: string?, -- image for this bolt's Beams (default glow_line, which fades along each segment)
 	Intensity: number?, -- 0..1: opacity and width scale (a weaker stroke); default 1
 }
 
@@ -269,6 +270,7 @@ function LightningBolt.Draw(p: Params): Bolt?
 				link.A1.Position = path.Points[i + 1]
 				link.Alpha = layer.Transparency or 0
 				link.Width = layer.Width * path.Width
+				link.Beam.Texture = p.Texture or TEXTURE
 				link.Beam.Color = colour
 				link.Beam.ZOffset = layer.ZOffset or 0
 				link.Beam.LightEmission = layer.LightEmission or 1
