@@ -1,0 +1,83 @@
+{
+  "ClassName": "Folder",
+  "Children": [
+    {
+      "Name": "sukuna_dismantle_singular",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://16959314923",
+        "Volume": 0.5,
+        "PlaybackSpeed": 1,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 10000,
+        "RollOffMode": "Inverse",
+        "Looped": false
+      }
+    },
+    {
+      "Name": "Sukuna World Cutting Slash Chant JP\"Dragon Scales\"",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://70829296947290",
+        "Volume": 0.5,
+        "PlaybackSpeed": 1,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 10000,
+        "RollOffMode": "Inverse",
+        "Looped": false
+      }
+    },
+    {
+      "Name": "Sukuna World Cutting Slash Chant JP \"Recoil\"",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://98642162847923",
+        "Volume": 0.5,
+        "PlaybackSpeed": 1,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 10000,
+        "RollOffMode": "Inverse",
+        "Looped": false
+      }
+    },
+    {
+      "Name": "Sukuna World Cutting Slash Chant JP \"Twin Meteors\"",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://96496428039220",
+        "Volume": 0.5,
+        "PlaybackSpeed": 1,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 10000,
+        "RollOffMode": "Inverse",
+        "Looped": false
+      }
+    },
+    {
+      "Name": "SeverGridImpact",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://1843023322",
+        "Volume": 1,
+        "PlaybackSpeed": 1,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 10000,
+        "RollOffMode": "Inverse",
+        "Looped": false
+      }
+    },
+    {
+      "Name": "SeverGridWhoosh",
+      "ClassName": "Sound",
+      "Properties": {
+        "SoundId": "rbxassetid://9126228629",
+        "Volume": 1,
+        "PlaybackSpeed": 0.75,
+        "RollOffMinDistance": 10,
+        "RollOffMaxDistance": 10000,
+        "RollOffMode": "Inverse",
+        "Looped": false
+      }
+    }
+  ]
+}
